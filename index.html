@@ -1,0 +1,621 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sprint planner</title>
+<meta name="claude:search" content="A two-week sprint planning grid: team members as rows, working days as columns. Drag Jira tasks from a backlog onto a person and day, stretch a ticket to set its estimate in days, and pick a code reviewer shown as a small avatar on the ticket's corner. Stories appear as tinted bars that hold their tasks. Days off and shifts reduce a person's capacity and overlapping tickets turn the day red. Tabs switch between the active Jira sprint and upcoming ones. A retro view compares the plan with what happened, colored by result, with room for notes. The plan is pushed to a simulated demo Jira. Like a Gantt-style capacity planner for a Jira sprint board.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,400;7..72,600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0f1217);--ink:light-dark(#10131a,#e8eaef);--mute:light-dark(#5b6170,#9aa1ad);--line:light-dark(#e3e5ea,#262b34);--panel:light-dark(#f5f6f8,#161a21);--card:light-dark(#fff,#1c212a);--red:light-dark(#c1121f,#ff5a5f);--blue:light-dark(#0b4f8a,#6aaef0);--ok:light-dark(#1d7a46,#5cc98b);--early:light-dark(#6b3fa0,#b794f0);--late:light-dark(#a85a00,#f0a94a);--on:light-dark(#fff,#10131a);--ease-out:cubic-bezier(.23,1,.32,1)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 Literata,Georgia,serif;overflow-x:clip}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer;border:1px solid var(--line);background:var(--card);border-radius:8px;padding:0 14px;min-height:40px;transition:transform 160ms var(--ease-out),background-color 150ms ease}
+button:active{transform:scale(.97)}
+button.primary{background:var(--blue);border-color:var(--blue);color:light-dark(#fff,#10131a)}
+button:disabled{opacity:.45;cursor:default;transform:none}
+:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.scroll{overflow-x:auto}
+[hidden]{display:none!important}
+@media(max-width:600px){.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{border:0;padding:3px 0}.stack td::before{content:attr(data-l) ": ";color:var(--mute)}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:end;padding:20px 20px 16px;border-bottom:1px solid var(--line)}
+header h1{font-size:34px;line-height:1.05;margin:0;font-weight:600;flex:1 1 260px}
+header label{display:grid;gap:2px;font-size:13px;color:var(--mute)}
+header label input,header label select{font-size:16px;min-height:40px;border:1px solid var(--line);border-radius:8px;background:var(--card);padding:0 10px}
+.acts{display:flex;gap:8px;flex-wrap:wrap}
+#tabs button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.note{font-size:13px;color:var(--mute);padding:8px 20px 0}
+</style>
+<header>
+  <h1 id="sname">Sprint planner</h1>
+  <div class="acts">
+    <button id="add">New ticket</button>
+    <button id="undo" title="Undo (Ctrl+Z)">Undo</button>
+    <button id="reset" title="Put all tickets back in the backlog">Clear grid</button>
+    <button id="carry" hidden>Move unfinished to next sprint</button>
+    <button id="push" class="primary">Push to Jira…</button>
+  </div>
+</header>
+<p class="note">Sample team and tickets, connected to a demo Jira. Drag tickets onto a person's row and pull the right edge to set the estimate. Click a ticket to edit it or move it to another sprint. Click an empty day to add a ticket or mark a day off, or a date to mark a holiday.</p>
+<style>
+#tabs{display:flex;flex-wrap:wrap;gap:8px;padding:14px 20px 4px}
+#tabs button{display:grid;text-align:left;padding:8px 14px;line-height:1.3}
+#tabs small{font-size:13px;color:var(--mute)}
+#tabs button[aria-pressed=true] small{color:inherit;opacity:.8}
+#tabs button.over{outline:2px dashed var(--blue);outline-offset:2px}
+.days button.now b{color:var(--red)}
+.days button{border:0;border-left:1px solid var(--line);border-radius:0;background:none;text-align:left;font-size:13px;color:var(--mute);padding:4px 6px}
+.days button b{display:block;color:var(--ink)}.days button.wk{border-left:2px solid var(--ink)}
+.days button:active,.cell:active{transform:none}
+.cell{position:absolute;top:0;height:100%;width:10%;min-height:0;padding:0;border:0;border-radius:0;background:none}
+.cell.clash{background:color-mix(in srgb,var(--red) 22%,transparent)}
+.offv{position:absolute;top:0;height:100%;width:10%;pointer-events:none;z-index:1;display:grid;place-items:end center;padding-bottom:3px;font-size:13px;color:var(--ink);background:repeating-linear-gradient(135deg,color-mix(in srgb,var(--mute) 30%,transparent) 0 2px,transparent 2px 8px)}
+.offv span{background:var(--bg);padding:0 6px;border-radius:4px}
+@media(hover:hover) and (pointer:fine){.cell:hover,.days button:hover{background-color:color-mix(in srgb,var(--blue) 8%,transparent)}.cell.clash:hover{background-color:color-mix(in srgb,var(--red) 30%,transparent)}}
+.t.done{opacity:.6}.t.done .s{text-decoration:line-through}
+</style>
+<nav id="tabs" aria-label="Jira sprints"></nav>
+
+<style>
+#backlog{padding:16px;border-top:1px solid var(--line);min-height:180px;transition:background-color 150ms ease}
+#backlog.over{background:color-mix(in srgb,var(--blue) 8%,var(--bg))}
+#bl{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,250px),1fr));gap:12px;align-items:start}#bl .sg{margin:0}
+#backlog h2{font-size:18px;margin:0 0 10px}
+.sg{margin:0 0 14px;padding:8px;border-radius:10px;background:color-mix(in srgb,var(--c) 10%,var(--bg))}
+.sg h3{font-size:13px;font-weight:600;margin:0 0 6px;color:var(--c);display:flex;gap:6px}
+.sg h3{white-space:nowrap}.sg h3 span{white-space:normal;color:var(--mute);font-weight:400}
+.sg .t{position:relative;margin-top:6px;width:100%}
+.empty{font-size:13px;color:var(--mute)}
+#gridwrap{padding:16px 16px 24px}
+.grid{min-width:880px}
+.hrow,.row{display:grid;grid-template-columns:160px minmax(0,1fr)}
+.days{display:grid;grid-template-columns:repeat(10,minmax(0,1fr))}
+.days div{font-size:13px;color:var(--mute);padding:4px 6px;border-left:1px solid var(--line)}
+.days div b{display:block;color:var(--ink);font-weight:600}
+.days div.wk{border-left:2px solid var(--ink)}
+.row{border-top:1px solid var(--line)}
+.who{padding:10px 10px 10px 0;display:flex;gap:8px;align-items:flex-start}
+.who .cap{font-size:12px;color:var(--mute)}
+.who .bar{height:4px;background:var(--line);border-radius:2px;margin-top:4px;overflow:hidden}
+.who .bar i{display:block;height:100%;background:var(--blue)}
+.who.full .bar i{background:var(--red)}.who.full .cap{color:var(--red)}
+.track{position:relative;min-height:64px;overflow:hidden;background-image:linear-gradient(to right,var(--line) 1px,transparent 1px);background-size:10% 100%}
+.track.wk5::before{content:"";position:absolute;inset:0 auto 0 50%;width:2px;background:var(--ink);opacity:.5;pointer-events:none}
+.av{flex:none;width:28px;height:28px;border-radius:50%;display:grid;place-items:center;font:600 11px/1 system-ui,sans-serif;color:#fff;background:var(--a)}
+</style>
+<main id="plan">
+  <section id="gridwrap" class="scroll"><div class="grid" id="grid"></div></section>
+  <aside id="backlog" aria-label="Backlog"><h2>Backlog</h2><div id="bl"></div></aside>
+</main>
+<style>
+#retro{padding:16px 20px 32px}
+#retro h2{font-size:22px;margin:26px 0 8px}
+.rb{position:absolute;padding:0 8px;min-height:0;border-radius:6px;font-size:13px;line-height:1.2;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rb.pl{height:20px;background:var(--bg);border:1px dashed var(--mute);color:var(--mute)}
+.rb.pl.miss{border-color:var(--red);color:var(--red)}
+.rb.ac{height:32px;padding:0;background:var(--bg);border:2px solid var(--q)}
+.rb.ac span{position:absolute;top:0;bottom:0;padding:0 7px;line-height:28px;font-weight:600;overflow:hidden;text-overflow:ellipsis;background:var(--q);color:var(--on)}
+.rb.ac .b{background:light-dark(#3a3f4a,#4a505c);color:#fff}
+.rb.ac .c{background:color-mix(in srgb,var(--q) 20%,var(--bg));color:var(--ink)}
+.res{color:var(--q);font-weight:600}
+.notes{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:12px}
+.notes label{font-size:15px;font-weight:600}
+.notes textarea{display:block;width:100%;min-height:120px;margin-top:6px;padding:10px;font:16px/1.45 Literata,Georgia,serif;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;resize:vertical}
+</style>
+<section id="retro" hidden>
+  <div class="scroll"><div class="grid" id="rgrid"></div></div>
+  <h2>Ticket by ticket</h2>
+  <table class="stack"><thead><tr><th>Ticket</th><th>Who</th><th>Planned</th><th>Worked</th><th>Difference</th><th>Blocked</th><th>In CR</th><th>Result</th></tr></thead><tbody id="rtb"></tbody></table>
+  <h2>Retro notes</h2>
+  <div class="notes"><label>What went well<textarea id="n_good"></textarea></label><label>What to improve<textarea id="n_bad"></textarea></label><label>Action items<textarea id="n_act"></textarea></label></div>
+</section>
+<style>
+.story{position:absolute;border-radius:10px;background:color-mix(in srgb,var(--c) 12%,var(--bg));border:1px solid color-mix(in srgb,var(--c) 35%,transparent);pointer-events:none}
+.story span{display:block;font-size:11px;font-weight:600;color:var(--c);padding:2px 8px 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.t{position:absolute;height:44px;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:4px 22px 4px 8px;font-size:12px;line-height:1.25;cursor:grab;touch-action:none;user-select:none;box-shadow:0 1px 2px rgb(0 0 0/.06);transition:box-shadow 150ms ease}
+.t .k{display:block;white-space:nowrap;overflow:hidden;color:var(--c);font-weight:600;font-family:system-ui,sans-serif;font-size:11px}
+.t .s{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.t .e{position:absolute;right:6px;bottom:3px;font:600 10px/1 system-ui,sans-serif;color:var(--mute)}
+.t.sel{box-shadow:0 0 0 2px var(--blue)}
+.t.over{border-right:3px solid var(--red)}
+.t.dragging{opacity:.35}
+.cr{z-index:2;position:absolute;top:-7px;right:-3px;width:20px;height:20px;padding:0;min-height:0;border-radius:50%;border:2px solid var(--bg);font:600 9px/1 system-ui,sans-serif;display:grid;place-items:center;color:#fff;background:var(--a,var(--mute))}
+.cr.none{background:var(--card);color:var(--mute);border:1px dashed var(--mute)}
+.rz{position:absolute;top:0;right:0;width:10px;height:100%;cursor:ew-resize;touch-action:none}
+.ph{position:absolute;height:44px;border-radius:8px;border:2px dashed var(--blue);background:color-mix(in srgb,var(--blue) 10%,transparent);pointer-events:none}
+.ghost{position:fixed;left:0;top:0;z-index:50;pointer-events:none;box-shadow:0 8px 24px rgb(0 0 0/.18);transform-origin:0 0}
+</style>
+
+<style>
+.pop{position:fixed;z-index:60;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:6px;box-shadow:0 10px 30px rgb(0 0 0/.16);min-width:180px;transform-origin:top right;transition:opacity 150ms var(--ease-out),transform 150ms var(--ease-out)}
+@starting-style{.pop{opacity:0;transform:scale(.96)}}
+.pop button{display:flex;gap:8px;align-items:center;width:100%;border:0;background:none;min-height:36px;padding:0 8px;text-align:left}
+.pop button:hover{background:var(--panel)}
+.pop .av{width:22px;height:22px;font-size:9px}
+.pop p{margin:4px 8px;font-size:12px;color:var(--mute)}
+dialog{border:1px solid var(--line);border-radius:14px;background:var(--bg);color:var(--ink);padding:0;width:min(760px,94vw);max-height:86vh;transition:opacity 200ms var(--ease-out),transform 200ms var(--ease-out)}
+@starting-style{dialog[open]{opacity:0;transform:scale(.97)}}
+dialog::backdrop{background:rgb(0 0 0/.35)}
+.dh{padding:18px 20px 6px}.dh h2{margin:0;font-size:24px}
+.db{padding:6px 20px;overflow:auto;max-height:50vh}
+.df{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;padding:14px 20px;border-top:1px solid var(--line)}
+.opts{display:flex;flex-wrap:wrap;gap:6px 18px;padding:6px 20px 10px;font-size:14px}
+.opts label{display:flex;gap:6px;align-items:center}
+.opts input{width:18px;height:18px}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line)}
+th{font-size:12px;color:var(--mute);font-weight:400}
+.warn{color:var(--red);font-size:13px;margin:0;flex:1 1 220px;align-self:center}
+</style>
+<style>
+#ed form{padding:0}
+.ff{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;padding:10px 20px 18px}
+.ff label{font-size:13px;color:var(--mute)}.ff .w{grid-column:1/-1}
+.ff input,.ff select{display:block;width:100%;min-height:44px;margin-top:2px;font-size:16px;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:0 10px}
+.ff :disabled{opacity:.5}
+#ed{width:min(560px,94vw)}
+#ed form{display:grid;grid-template-rows:auto minmax(0,1fr) auto;max-height:84vh}.ff{overflow:auto}
+#e_h div{display:grid;grid-template-columns:1fr 1fr 44px;gap:8px;margin-bottom:8px}#e_h button{padding:0;min-height:44px;margin-top:2px}
+.t.blk{background:color-mix(in srgb,var(--red) 16%,var(--card))}.t .k i{font-style:normal;color:var(--ink)}
+</style>
+<dialog id="ed" aria-labelledby="eh"><form id="ef">
+  <div class="dh"><h2 id="eh"></h2></div>
+  <div class="ff">
+    <label class="w">Title<input id="e_sum" required maxlength="200" autocomplete="off"></label>
+    <label>Story<select id="e_st"></select></label>
+    <label>Sprint<select id="e_sp"></select></label>
+    <label>Assignee<select id="e_asg"></select></label>
+    <label>Start day<select id="e_day"></select></label>
+    <label>Estimate in days<input id="e_est" type="number" min="0.5" max="30" step="0.5" required></label>
+    <label>CR<select id="e_cr"></select></label>
+    <label>Status<select id="e_status"><option>To do</option><option>Blocked</option><option>In progress</option><option>In CR</option><option>Done</option></select></label>
+    <span id="e_gap"></span>
+    <div class="lg w"><span style="font-size:13px;color:var(--mute)">What happened, by day. One line for each status change.</span><div id="e_h"></div><button type="button" id="e_add">Add a change</button></div>
+  </div>
+  <div class="df"><button type="button" id="e_del" style="margin-right:auto">Delete</button><button type="button" id="e_x">Cancel</button><button class="primary" id="e_ok">Save</button></div>
+</form></dialog>
+<dialog id="dlg">
+  <div class="dh"><h2>Push plan to demo Jira</h2></div>
+  <div class="opts">
+    <label><input type="checkbox" id="o_new" checked> New tickets</label>
+    <label><input type="checkbox" id="o_sprint" checked> Sprint</label>
+    <label><input type="checkbox" id="o_asg" checked> Assignee</label>
+    <label><input type="checkbox" id="o_est" checked> Original estimate</label>
+    <label><input type="checkbox" id="o_cr" checked> Reviewer field</label>
+    <label><input type="checkbox" id="o_det" checked> Title, story, status</label>
+  </div>
+  <div class="db"><table class="stack"><thead><tr><th>Ticket</th><th>Assignee</th><th>Estimate</th><th>CR</th><th>Change in Jira</th></tr></thead><tbody id="ptb"></tbody></table></div>
+  <div class="df">
+    <p class="warn" style="color:var(--mute)" id="pwarn"></p>
+    <button id="pcopy">Copy as table</button>
+    <button id="pclose">Close</button>
+    <button id="pgo" class="primary">Push</button>
+  </div>
+</dialog>
+
+<script>
+new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true});
+</script>
+<script>
+{
+const N=10, TH=44, KEY='sprintgrid.v1';
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const pad=n=>String(n).padStart(2,'0');
+const ymd=d=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+function nextStart(week){const d=new Date();d.setHours(0,0,0,0);const want=week==='monfri'?1:0;while(d.getDay()!==want)d.setDate(d.getDate()+1);return ymd(d)}
+
+const sample=()=>({
+  sprint:{name:'Sprint 27',start:nextStart('sunthu'),week:'sunthu'},
+  team:[
+    {id:'alex',name:'Alex',a:'#0b4f8a'},{id:'ben',name:'Ben',a:'#0f7b6c'},{id:'clara',name:'Clara',a:'#6b3fa0'},
+    {id:'david',name:'David',a:'#b7791f'},{id:'emma',name:'Emma',a:'#c1121f'},{id:'finn',name:'Finn',a:'#2f6f3e'},{id:'grace',name:'Grace',a:'#8a4b0b'}],
+  stories:[
+    {key:'DEMO-210',sum:'Large file uploads',c:'#0b4f8a'},
+    {key:'DEMO-214',sum:'New customer sign-up',c:'#c1121f'},
+    {key:'DEMO-219',sum:'Email notifications',c:'#0f7b6c'},
+    {key:'DEMO-223',sum:'User permissions',c:'#6b3fa0'}],
+  tasks:[
+    {key:'DEMO-211',st:'DEMO-210',sum:'Upload files in parts',est:3},
+    {key:'DEMO-212',st:'DEMO-210',sum:'Show upload progress',est:2},
+    {key:'DEMO-213',st:'DEMO-210',sum:'Delete old files automatically',est:1},
+    {key:'DEMO-215',st:'DEMO-214',sum:'Sign-up form',est:2.5},
+    {key:'DEMO-216',st:'DEMO-214',sum:'Create account in the backend',est:3},
+    {key:'DEMO-217',st:'DEMO-214',sum:'Validate email address',est:1.5},
+    {key:'DEMO-218',st:'DEMO-214',sum:'Help page',est:1},
+    {key:'DEMO-220',st:'DEMO-219',sum:'Order confirmation email',est:2},
+    {key:'DEMO-221',st:'DEMO-219',sum:'Password reset email',est:1.5},
+    {key:'DEMO-224',st:'DEMO-223',sum:'Admin and member roles',est:3},
+    {key:'DEMO-225',st:'DEMO-223',sum:'Permissions page',est:2},
+  ].map(t=>{const p={211:['alex',0,'ben'],212:['alex',3,'clara'],215:['ben',0,'alex'],216:['clara',1,'david'],220:['david',0,null],224:['emma',2,'finn']}[t.key.split('-')[1]];
+    return {...t,asg:p?p[0]:null,start:p?p[1]:null,cr:p?p[2]:null}}),
+  jira:{}
+});
+/* demo Jira: one record per ticket, separate from the plan until it is pushed */
+const fresh=t=>({sprint:null,asg:null,est:t.est,cr:null,status:'To do'});
+const activeSample=()=>({
+  stories:[{key:'DEMO-200',sum:'Database upgrade',c:'#8a4b0b'},{key:'DEMO-205',sum:'Sales dashboard',c:'#2f6f3e'}],
+  tasks:[['201','200','Upgrade test database',3,'alex',0,'ben','Done'],['202','200','Migrate old records',4,'ben',1,'alex','In progress'],['203','200','Production rollout runbook',2,'clara',5,'emma','To do'],
+    ['206','205','Collect daily sales',2.5,'david',0,'finn','Done'],['207','205','Sales by region',3,'emma',3,'david','In progress'],['208','205','Dashboard for managers',2,'finn',6,'grace','To do']]
+});
+/* Sprints are owned by Jira. Older saved plans had one sprint: it becomes the upcoming one. */
+function fill(){
+  if(!S.sprints){
+    const o=S.sprint,d=new Date(o.start+'T00:00:00');d.setDate(d.getDate()-14);
+    const m=o.name.match(/^(.*?)(\d+)$/);
+    S.sprints=[{id:'s1',state:'active',name:m?m[1]+(m[2]-1):'Current sprint',start:ymd(d)},{id:'s2',state:'future',name:o.name,start:o.start}];
+    S.week=o.week;S.cur='s2';delete S.sprint;S.jira??={};
+    S.tasks.forEach(t=>{t.sp=t.start!=null?'s2':null;const j=S.jira[t.key];if(j){j.sprint=j.inSprint?'s2':null;delete j.inSprint;}});
+    const a=activeSample();S.stories.push(...a.stories);
+    a.tasks.forEach(([k,st,sum,est,asg,start,cr,status])=>{const key='DEMO-'+k;
+      S.tasks.push({key,st:'DEMO-'+st,sum,est,asg,start,cr,sp:'s1'});S.jira[key]={sprint:'s1',asg,est,cr,status}});
+  }
+  S.off??={};S.week='sunthu';
+  if(!S.bugs){S.bugs=1;[['DEMO-230','Bug: duplicate orders after refresh',1],['DEMO-231','Update expired certificate',.5]].forEach(([key,sum,est])=>{if(!S.tasks.some(t=>t.key===key))S.tasks.push({key,st:null,sum,est,asg:null,start:null,cr:null,sp:null})})}
+  if(!S.base){
+    S.base={};S.log={s1:{'DEMO-201':{s:0,e:3},'DEMO-202':{s:1,e:null},'DEMO-204':{s:4,e:5},'DEMO-206':{s:0,e:4},'DEMO-207':{s:4,e:null},'DEMO-209':{s:2,e:4}}};S.notes={};
+    [['DEMO-204','DEMO-200','Alert on failed upgrade',2,'alex',4,'clara'],['DEMO-209',null,'Hotfix: checkout page error',1,'grace',2,'ben']].forEach(([key,st,sum,est,asg,start,cr])=>{
+      if(!S.tasks.some(t=>t.key===key)){S.tasks.push({key,st,sum,est,asg,start,cr,sp:'s1'});S.jira[key]={sprint:'s1',asg,est,cr,status:'Done'}}});
+    const b=S.base.s1={'DEMO-204':{st:'DEMO-200',sum:'Alert on failed upgrade',est:2,asg:'alex',start:4}};
+    activeSample().tasks.forEach(([k,st,sum,est,asg,start])=>{b['DEMO-'+k]={st:'DEMO-'+st,sum,est,asg,start}});
+    S.tasks.forEach(t=>{S.jira[t.key]??=fresh(t)});snap2('s2');
+  }
+  if(!S.hv){S.hv=1;const was=JSON.stringify(S.log.s1||{});
+    Object.values(S.log).forEach(l=>Object.keys(l).forEach(k=>{const g=l[k];l[k]=[{d:g.s,st:'In progress'}];if(g.e!=null)l[k].push({d:Math.max(g.s,g.e-1),st:'Done'})}));
+    const o=JSON.parse(was),same=(k,a,b)=>o[k]&&o[k].s===a&&o[k].e===b,st=k=>S.tasks.find(t=>t.key===k);
+    if(same('DEMO-202',1,null))S.log.s1['DEMO-202']=[[1,'In progress'],[3,'Blocked'],[5,'In progress'],[6,'Blocked'],[8,'In progress']].map(([d,st])=>({d,st}));
+    if(same('DEMO-206',0,4))S.log.s1['DEMO-206']=[[0,'In progress'],[3,'In CR'],[3,'Done']].map(([d,st])=>({d,st}));
+    if(same('DEMO-207',4,null)&&st('DEMO-207')){S.log.s1['DEMO-207']=[[4,'In progress'],[7,'In CR']].map(([d,st])=>({d,st}));st('DEMO-207').status='In CR';S.jira['DEMO-207'].status='In CR'}
+  }
+  S.tasks.forEach(t=>{const j=S.jira[t.key]??=fresh(t);j.sum??=t.sum;if(j.st===undefined)j.st=t.st;t.status??=j.status})}
+/* the plan a retro is measured against: what was in Jira at the last push before the sprint started */
+function snap2(id){const b={};S.tasks.forEach(t=>{const j=S.jira[t.key];if(j?.sprint===id&&t.sp===id)b[t.key]={st:t.st,sum:t.sum,est:t.est,asg:t.asg,start:t.start}});if(Object.keys(b).length)S.base[id]=b;else delete S.base[id]}
+function rebase(){const now=ymd(new Date());S.sprints.forEach(x=>{if(!S.base[x.id]||(x.state==='future'&&x.start>now))snap2(x.id)})}
+let S,hist=[],sel=null;
+function load(d){ load0(d); fill() }
+function load0(d){ if(d&&d.tasks){S=d;return} try{const j=JSON.parse(localStorage.getItem(KEY));if(j&&j.tasks){S=j;return}}catch(e){} S=sample() }
+function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
+function mut(fn){hist.push(JSON.stringify(S));if(hist.length>80)hist.shift();fn();save();render()}
+function undo(){const p=hist.pop();if(!p)return;const {jira,base,notes}=S;S=JSON.parse(p);Object.assign(S,{jira,base,notes});save();render()}
+
+const spr=id=>S.sprints.find(x=>x.id===id), cur=()=>spr(S.cur), spn=id=>id?spr(id)?.name||'?':'Backlog';
+const on=t=>t.sp===S.cur&&t.start!=null;
+const mem=id=>S.team.find(m=>m.id===id);
+const story=k=>S.stories.find(s=>s.key===k)||{c:'#5b6170',sum:'',key:'No story'};
+const sl=s=>s.key+(s.sum?' · '+s.sum:'');
+const task=k=>S.tasks.find(t=>t.key===k);
+const ini=n=>n.slice(0,2).toUpperCase();
+const fmtE=d=>{const w=Math.floor(d),h=Math.round((d-w)*8);return (w?w+'d':'')+(h?(w?' ':'')+h+'h':'')||'0d'};
+
+function days(sp=cur()){
+  const off=S.week==='monfri'?[0,6]:[5,6];
+  const d=new Date(sp.start+'T00:00:00');const out=[];
+  while(out.length<N){if(!off.includes(d.getDay()))out.push(new Date(d));d.setDate(d.getDate()+1)}
+  return out;
+}
+
+function card(t,style=''){
+  const s=story(t.st), cr=t.cr&&mem(t.cr);
+  return `<div class="t${sel===t.key?' sel':''}${on(t)&&t._e>N?' over':''}${t.status==='Done'?' done':''}${t.status==='Blocked'?' blk':''}" data-task="${esc(t.key)}" title="${esc(t.key+' '+t.sum)}" style="--c:${esc(s.c)};${style}" tabindex="0">
+    <span class="k">${esc(t.key)}${/^(Blocked|In )/.test(t.status)?` <i>${esc(t.status)}</i>`:''}</span><span class="s">${esc(t.sum)}</span><span class="e">${fmtE(t.est)}</span>
+    <button class="cr${cr?'':' none'}" data-cr="${esc(t.key)}" style="${cr?'--a:'+esc(cr.a):''}" aria-label="Code reviewer${cr?': '+esc(cr.name):' (none)'}" title="CR${cr?': '+esc(cr.name):''}">${cr?esc(ini(cr.name)):'+'}</button>
+    ${t.start!=null?'<div class="rz" data-rz="1" aria-hidden="true"></div>':''}</div>`;
+}
+
+function renderBacklog(){
+  const box=(c,h,sub,ts)=>`<div class="sg" style="--c:${esc(c)}"><h3>${esc(h)} <span>${esc(sub)}</span></h3>${ts.map(t=>card(t)).join('')}</div>`;
+  const un=S.tasks.filter(t=>t.sp===S.cur&&t.start==null);
+  const known=new Set(S.stories.map(s=>s.key));
+  const groups=[...S.stories.map(s=>({s,ts:S.tasks.filter(t=>t.st===s.key&&!t.sp)})),{s:story(null),ts:S.tasks.filter(t=>!known.has(t.st)&&!t.sp)}].filter(g=>g.ts.length);
+  $('bl').innerHTML=(un.length?box('var(--ink)','In this sprint','needs a day',un):'')+groups.map(g=>box(g.s.c,g.s.key,g.s.sum,g.ts)).join('')||'<p class="empty">Backlog is empty. Drag a ticket here to take it out of the sprint.</p>';
+}
+
+function layout(mid){
+  const ts=S.tasks.filter(t=>t.asg===mid&&on(t));
+  ts.forEach(t=>{t._b=first(mid,t.start);t._e=endOf(mid,t._b,t.est)});
+  const by={};ts.forEach(t=>(by[t.st]??=[]).push(t));
+  const gs=Object.entries(by).map(([st,list])=>{
+    list.sort((a,b)=>a._b-b._b);const ends=[];
+    list.forEach(t=>{let i=ends.findIndex(e=>e<=t._b);if(i<0){i=ends.length;ends.push(0)}ends[i]=t._e;t._sub=i});
+    const s=Math.min(...list.map(t=>t._b)),e=Math.max(...list.map(t=>t._e));
+    return {st,list,s,e,h:18+ends.length*TH+(ends.length-1)*4+6};
+  }).sort((a,b)=>a.s-b.s);
+  const placed=[];
+  gs.forEach(g=>{const cand=[0,...placed.map(p=>p.y+p.h+6)].sort((a,b)=>a-b);
+    g.y=cand.find(y=>!placed.some(p=>p.s<g.e&&g.s<p.e&&p.y<y+g.h&&y<p.y+p.h));placed.push(g)});
+  const h=Math.max(64,...gs.map(g=>g.y+g.h+8));
+  return {gs,h};
+}
+
+function renderGrid(){
+  const ds=DS, wd=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+  let html=`<div class="hrow"><div></div><div class="days">${ds.map((d,i)=>`<button data-hol="${i}" title="Holiday for everyone" class="${i===5?'wk':''}${ymd(d)===ymd(new Date())?' now':''}"><b>${wd[d.getDay()]}</b>${d.getDate()}/${d.getMonth()+1}</button>`).join('')}</div></div>`;
+  S.team.forEach(m=>{
+    const {gs,h}=layout(m.id);
+    const used=S.tasks.filter(t=>t.asg===m.id&&on(t)).reduce((a,t)=>a+t.est,0);
+    const cap=work(m.id,0,N),pct=cap?Math.min(100,used/cap*100):used?100:0;
+    const crs=S.tasks.filter(t=>t.sp===S.cur&&t.cr===m.id).length, mine=gs.flatMap(g=>g.list);
+    let inner='',over='';
+    ds.forEach((d,i)=>{const o=offAt(m.id,i),L=o==='off'?'Off':o==='shift'?'Shift':'';
+      const clash=!o&&mine.some((a,x)=>mine.some((b,y)=>y>x&&Math.min(a._e,b._e,i+1)-Math.max(a._b,b._b,i)>1e-6));
+      inner+=`<button class="cell${clash?' clash':''}" data-day="${i}" data-who="${esc(m.id)}" style="left:${i*10}%" aria-label="${esc(m.name)}, ${wd[d.getDay()]} ${d.getDate()}/${d.getMonth()+1}: ${L||(clash?'overlapping tickets':'available')}" title="${clash?'Two tickets at the same time':L||'Add a ticket or mark a day off'}"></button>`;
+      if(o)over+=`<div class="offv" style="left:${i*10}%"><span>${L}</span></div>`});
+    gs.forEach(g=>{const s=story(g.st);
+      inner+=`<div class="story" style="--c:${esc(s.c)};left:${g.s/N*100}%;width:${(Math.min(g.e,N)-g.s)/N*100}%;top:${g.y}px;height:${g.h}px"><span>${esc(sl(s))}</span></div>`;
+      g.list.forEach(t=>{inner+=card(t,`left:calc(${t._b/N*100}% + 3px);width:calc(${(t._e-t._b)/N*100}% - 6px);top:${g.y+18+t._sub*(TH+4)}px`)});
+    });
+    html+=`<div class="row"><div class="who${used>cap?' full':''}"><span class="av" style="--a:${esc(m.a)}">${esc(ini(m.name))}</span><div style="flex:1"><div>${esc(m.name)}</div><div class="cap">${fmtE(used)} of ${cap}d${crs?`, ${crs} CR`:''}</div><div class="bar"><i style="width:${pct}%"></i></div></div></div><div class="track wk5" data-m="${esc(m.id)}" style="height:${h}px">${inner}${over}</div></div>`;
+  });
+  $('grid').innerHTML=html;
+}
+
+let refocus=false,retro=false;
+const open=()=>S.tasks.filter(t=>t.sp===S.cur&&t.status!=='Done');
+const nm=id=>id?mem(id)?.name||'?':'none';
+function changes(){return S.tasks.map(t=>{const j=S.jira[t.key],c=[];
+  if(t.isNew)return {t,c:[['new',`Create ticket in ${spn(t.sp)}`]]};
+  if(j.sum!==t.sum)c.push(['sum','New title']);
+  if(j.st!==t.st)c.push(['st',`Story: ${j.st||'none'} → ${t.st||'none'}`]);
+  if(j.status!==t.status)c.push(['status',`Status: ${j.status} → ${t.status}`]);
+  if(j.sprint!==t.sp)c.push(['sprint',`Sprint: ${spn(j.sprint)} → ${spn(t.sp)}`]);
+  if(t.sp){
+    if(j.asg!==t.asg)c.push(['asg',`Assignee: ${nm(j.asg)} → ${nm(t.asg)}`]);
+    if(j.est!==t.est)c.push(['est',`Estimate: ${fmtE(j.est)} → ${fmtE(t.est)}`]);
+    if(j.cr!==t.cr)c.push(['cr',`CR: ${nm(j.cr)} → ${nm(t.cr)}`])}
+  return {t,c}}).filter(x=>x.c.length)}
+/* availability: S.off['member|date'] is 'off' or 'shift'; tickets stretch over those days */
+let DS=[];
+const offAt=(m,i)=>i>=0&&i<N?S.off[m+'|'+ymd(DS[i])]:undefined;
+const first=(m,s)=>{let p=s;while(p<N&&offAt(m,Math.floor(p)))p=Math.floor(p)+1;return p<N?p:s};
+const endOf=(m,s,est)=>{let p=s,l=est;while(l>1e-6){const d=Math.floor(p);if(offAt(m,d)){p=d+1;continue}const q=Math.min(l,d+1-p);p+=q;l-=q}return p};
+const work=(m,a,b)=>{let n=0,p=a;while(p<b-1e-6){const d=Math.floor(p),q=Math.min(b,d+1)-p;if(!offAt(m,d))n+=q;p+=q}return n};
+const range=sp=>{const d=days(sp),f=x=>x.getDate()+'/'+(x.getMonth()+1);return f(d[0])+' to '+f(d[N-1])};
+const label=sp=>sp.state==='active'?'Active':'Upcoming';
+function renderTabs(){$('tabs').innerHTML=S.sprints.map(x=>`<button data-sp="${esc(x.id)}" aria-pressed="${x.id===S.cur}">${esc(x.name)}<small>${label(x)}, ${range(x)}</small></button>`).join('')+`<span style="flex:1"></span><button data-v="plan" aria-pressed="${!retro}">Plan<small>Table and backlog</small></button><button data-v="retro" aria-pressed="${retro}"${cur().state==='future'?' disabled title="Opens when the sprint starts"':''}>Retro<small>Plan and result</small></button>`}
+$('tabs').onclick=e=>{const v=e.target.closest('[data-v]');if(v){retro=v.dataset.v==='retro';render();document.querySelector(`#tabs [data-v="${v.dataset.v}"]`)?.focus();return}
+  const b=e.target.closest('[data-sp]');if(!b)return;S.cur=b.dataset.sp;sel=null;save();render();document.querySelector(`#tabs [data-sp="${S.cur}"]`)?.focus()};
+const RES={early:['Done early','--early'],ok:['Done on time','--ok'],late:['Done late','--late'],un:['Not finished','--red'],no:['Not started','--red'],add:['Added mid-sprint','--blue']};
+/* status history: [{d: day index, st}]. A status holds until the next one; Done counts to the end of its day. */
+const histOf=(sp,t)=>{const h=t&&S.log[sp]?.[t.key];return h?.length?h:t&&t.sp===sp&&/^(Blocked|In )/.test(t.status)?[{d:0,st:t.status}]:[]};
+function segs(h,now){return h.map((x,i)=>{const n=h[i+1],b=n?(n.st==='Done'?n.d+1:n.d):Math.max(now,x.d+1);return {st:x.st,a:x.d,b:Math.max(x.d,b)}}).filter(x=>/^(Blocked|In )/.test(x.st))}
+function retroRows(){
+  const b=S.base[S.cur]||{},l=S.log[S.cur]||{},today=ymd(new Date()),now=DS.filter(d=>ymd(d)<=today).length;
+  const keys=new Set([...Object.keys(b),...Object.keys(l),...S.tasks.filter(on).map(t=>t.key)]);
+  return [...keys].map(k=>{const t=task(k),p=b[k],g=t?histOf(S.cur,t):l[k]||[],here=t?.sp===S.cur;if(!t&&!p)return null;
+    const who=(here&&t.asg)||p?.asg||t?.asg;if(!who)return null;
+    const done=here&&t.status==='Done';const o={k,sum:t?.sum||p.sum,who,p,done};
+    if(p&&p.start!=null){o.ps=first(p.asg,p.start);o.pe=endOf(p.asg,o.ps,p.est)}
+    const sg=segs(g,now);
+    if(sg.length){const last=g[g.length-1],sum=f=>sg.filter(f).reduce((q,x)=>q+work(who,x.a,x.b),0);
+      o.sg=sg;o.s=sg[0].a;o.e=last.st==='Done'?last.d+1:sg[sg.length-1].b;o.bl=sum(x=>x.st==='Blocked');o.bn=g.filter(x=>x.st==='Blocked').length;o.cr=sum(x=>x.st==='In CR');o.d=sum(x=>x.st!=='Blocked')}
+    o.r=!p?'add':done?(o.e==null||o.pe==null?'ok':o.e>Math.ceil(o.pe)?'late':o.e<Math.ceil(o.pe)?'early':'ok'):o.s!=null?'un':'no';
+    if(o.r==='early'){o.free=work(who,o.e,Math.ceil(o.pe));if(!o.free)o.r='ok'}
+    return o}).filter(Boolean)}
+function renderRetro(){
+  const R=retroRows(),fd=x=>x==null?'—':fmtE(x);
+  const wd=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'],P=v=>v/N*100;
+  let h=`<div class="hrow"><div></div><div class="days">${DS.map((d,i)=>`<div class="${i===5?'wk':''}"><b>${wd[d.getDay()]}</b>${d.getDate()}/${d.getMonth()+1}</div>`).join('')}</div></div>`;
+  S.team.forEach(m=>{const mine=R.filter(x=>x.who===m.id&&(x.ps!=null||x.s!=null)),ends=[];
+    mine.forEach(x=>{x.a=Math.min(x.ps??99,x.s??99);x.z=Math.max(x.pe??0,x.e??0)});mine.sort((a,b)=>a.a-b.a);
+    const bars=mine.map(x=>{let i=ends.findIndex(e=>e<=x.a);if(i<0){i=ends.length;ends.push(0)}ends[i]=x.z;const y=8+i*62,[lab,c]=RES[x.r],pos=(a,b)=>`left:calc(${P(a)}% + 2px);width:calc(${P(Math.min(b,N)-a)}% - 4px)`,tt=esc(`${x.k} ${x.sum}: ${lab}${x.free?' by '+fmtE(x.free):''}`);
+      return (x.ps!=null?`<button class="rb pl${x.r==='no'?' miss':''}" data-ed="${esc(x.k)}" title="${tt}" style="top:${y}px;${pos(x.ps,x.pe)}">${esc(x.k)}${x.r==='no'?' not started':''}</button>`:'')
+        +(x.sg?`<button class="rb ac" data-ed="${esc(x.k)}" title="${tt}" aria-label="${tt}. ${x.sg.map(g=>esc(g.st)+' '+fmtE(g.b-g.a)).join(', ')}" style="--q:var(${c});top:${y+22}px;${pos(x.s,x.e)}">${x.sg.filter(g=>g.b>g.a).map((g,_,al)=>{
+          const w=x.e-x.s,lead=al.find(z=>z.st!=='Blocked')===g,tx=lead?`${x.k} ${x.sum}`:g.st==='Blocked'?'Blocked':g.st==='In CR'?'In CR':x.k;
+          return `<span class="${g.st==='Blocked'?'b':g.st==='In CR'?'c':''}" style="left:${(g.a-x.s)/w*100}%;width:${(g.b-g.a)/w*100}%">${esc(tx)}</span>`}).join('')}</button>`:'')}).join('');
+    const off=DS.map((d,i)=>offAt(m.id,i)?`<div class="offv" style="left:${i*10}%"><span>${offAt(m.id,i)==='off'?'Off':'Shift'}</span></div>`:'').join('');
+    const a=mine.reduce((q,x)=>q+(x.p?.est||0),0),z=mine.reduce((q,x)=>q+(x.d||0),0),bz=mine.reduce((q,x)=>q+(x.bl||0),0);
+    h+=`<div class="row"><div class="who"><span class="av" style="--a:${esc(m.a)}">${esc(ini(m.name))}</span><div><div>${esc(m.name)}</div><div class="cap">Plan ${fmtE(a)}, worked ${fmtE(z)}${bz?`, blocked ${fmtE(bz)}`:''}</div></div></div><div class="track wk5" style="height:${Math.max(64,ends.length*62+4)}px">${bars}${off}</div></div>`});
+  $('rgrid').innerHTML=h;
+  $('rtb').innerHTML=R.sort((a,b)=>Object.keys(RES).indexOf(a.r)-Object.keys(RES).indexOf(b.r)).map(x=>{const df=x.p&&x.d!=null?x.d-x.p.est:null;
+    return `<tr><td><b>${esc(x.k)}</b> ${esc(x.sum)}</td><td>${esc(nm(x.who))}</td><td>${fd(x.p?.est)}</td><td>${fd(x.d)}${x.d!=null&&!x.done?' so far':''}</td><td>${df==null?'—':df===0?'Same':(df>0?'+':'-')+fmtE(Math.abs(df))}</td><td>${x.bn?`${fmtE(x.bl)}, ${x.bn} time${x.bn>1?'s':''}`:'—'}</td><td>${x.cr?fmtE(x.cr):'—'}</td><td class="res" style="--q:var(${RES[x.r][1]})">${RES[x.r][0]}${x.free?` by ${fmtE(x.free)}`:''}${x.r==='add'?(x.done?', done':', not finished'):''}</td></tr>`}).join('')||'<tr><td colspan="8">No plan was pushed for this sprint.</td></tr>';
+  ['good','bad','act'].forEach(k=>{const f=$('n_'+k);if(document.activeElement!==f)f.value=S.notes[S.cur]?.[k]||''});
+}
+['good','bad','act'].forEach(k=>$('n_'+k).addEventListener('input',e=>{(S.notes[S.cur]??={})[k]=e.target.value;save()}));
+$('rgrid').onclick=e=>{const b=e.target.closest('[data-ed]');if(b&&task(b.dataset.ed))openEd(task(b.dataset.ed))};
+
+/* ---------- ticket form: create, edit, move sprint ---------- */
+let ed=null,H=[];
+const STS=['To do','Blocked','In progress','In CR','Done'];
+function drawH(){$('e_h').innerHTML=H.map((x,i)=>`<div><select data-i="${i}" data-f="d" aria-label="Day of change ${i+1}">${DS.map((d,n)=>op(n,dl(d),x.d)).join('')}</select><select data-i="${i}" data-f="st" aria-label="Status of change ${i+1}">${STS.map(v=>op(v,v,x.st)).join('')}</select><button type="button" data-i="${i}" aria-label="Remove change ${i+1}">×</button></div>`).join('')}
+function sortH(){H.sort((a,b)=>a.d-b.d);$('e_status').value=H.length?H[H.length-1].st:'To do';drawH()}
+/* default day for a new change: today, or a guess from the plan when the sprint is already over */
+function dayFor(st){const t=ymd(new Date()),n=DS.filter(d=>ymd(d)<=t).length-1,last=H.length?H[H.length-1].d:null;
+  if(t<=ymd(DS[N-1]))return Math.max(last??0,n,0);
+  const day=$('e_day').value===''?0:Math.floor(+$('e_day').value);if(last==null&&st!=='Done')return day;
+  if(st==='Done')return Math.max(last??0,Math.min(N,Math.ceil(endOf($('e_asg').value,H[0]?.d??day,+$('e_est').value||1)))-1);
+  return Math.min(N-1,last+1)}
+const op=(v,l,c)=>`<option value="${esc(v)}"${String(c??'')===String(v)?' selected':''}>${esc(l)}</option>`;
+const WD=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'],dl=d=>`${WD[d.getDay()]} ${d.getDate()}/${d.getMonth()+1}`;
+function edDays(v){const sp=$('e_sp').value,ds=sp?days(spr(sp)):[];$('e_day').innerHTML=op('','No day yet',v)+ds.map((d,i)=>op(i,dl(d),v)).join('');if(v!=null&&v%1)$('e_day').insertAdjacentHTML('beforeend',op(v,dl(ds[Math.floor(v)])+', midday',v))}
+function edSync(){const sp=$('e_sp').value;$('e_asg').disabled=!sp;$('e_day').disabled=!sp||!$('e_asg').value;
+  [...$('e_cr').options].forEach(o=>o.disabled=!!o.value&&o.value===$('e_asg').value);if($('e_cr').selectedOptions[0]?.disabled)$('e_cr').value='';
+  const lg=cur().state!=='future'&&(retro||sp===S.cur);document.querySelectorAll('#ed .lg').forEach(x=>x.hidden=!lg);}
+function openEd(t,pre={}){ed=t;const v=t||{sum:'',st:null,sp:S.cur,asg:null,start:null,est:1,cr:null,status:'To do',...pre},ppl=c=>op('','None',c)+S.team.map(m=>op(m.id,m.name,c)).join('');
+  $('eh').textContent=t?t.key:'New ticket';$('e_ok').textContent=t?'Save':'Add ticket';$('e_del').hidden=!t?.isNew;
+  $('e_sum').value=v.sum;$('e_st').innerHTML=op('','No story',v.st)+S.stories.map(x=>op(x.key,sl(x),v.st)).join('');
+  $('e_sp').innerHTML=op('','Backlog',v.sp)+S.sprints.map(x=>op(x.id,`${x.name} (${label(x).toLowerCase()})`,v.sp)).join('');
+  $('e_asg').innerHTML=ppl(v.asg);$('e_cr').innerHTML=ppl(v.cr);$('e_est').step=v.est%.5?'any':'0.5';$('e_est').value=v.est;$('e_status').value=v.status;edDays(v.start);
+  H=t?histOf(S.cur,t).map(x=>({d:x.d,st:x.st})):[];drawH();
+  edSync();$('ed').showModal();if(!t)$('e_sum').focus()}
+$('e_sp').onchange=()=>{edDays(null);edSync()};$('e_asg').onchange=edSync;
+$('e_status').onchange=()=>{const st=$('e_status').value,p=H.find(x=>x.p);
+  if(p){H.splice(H.indexOf(p),1)}
+  if((H.length?H[H.length-1].st:'To do')!==st){if(st==='Done'&&!H.length)H.push({d:$('e_day').value===''?0:Math.floor(+$('e_day').value),st:'In progress'});H.push({d:dayFor(st),st,p:1})}drawH()};
+$('e_h').onchange=e=>{const f=e.target.dataset.f;if(!f)return;const x=H[e.target.dataset.i];x[f]=f==='d'?+e.target.value:e.target.value;delete x.p;sortH()};
+$('e_h').onclick=e=>{const b=e.target.closest('button');if(!b)return;H.splice(b.dataset.i,1);sortH();$('e_add').focus()};
+$('e_add').onclick=()=>{H.forEach(x=>delete x.p);const l=H[H.length-1]?.st,st=l==='In progress'?'Blocked':'In progress';H.push({d:dayFor(st),st});sortH();$('e_h').lastElementChild?.lastElementChild.scrollIntoView({block:'nearest'})};
+$('e_x').onclick=()=>$('ed').close();
+$('e_del').onclick=()=>{const t=ed;$('ed').close();mut(()=>{S.tasks=S.tasks.filter(x=>x!==task(t.key));delete S.jira[t.key]})};
+$('ef').onsubmit=e=>{e.preventDefault();const sum=$('e_sum').value.trim();if(!sum){$('e_sum').focus();return}
+  const sp=$('e_sp').value||null,asg=sp?$('e_asg').value||null:null,day=$('e_day').value,st=$('e_status').value;
+  const o={sum,st:$('e_st').value||null,sp,asg,start:sp&&asg&&day!==''?+day:null,est:+$('e_est').value,cr:$('e_cr').value||null,status:st};
+  const lg=!document.querySelector('#ed .lg').hidden,h=H.map(({d,st})=>({d,st})).filter((x,i,a)=>!i||a[i-1].st!==x.st);
+  $('ed').close();
+  mut(()=>{let t=ed&&task(ed.key);if(!t){t={key:'NEW-'+(S.nn=(S.nn||0)+1),isNew:true};S.tasks.push(t);S.jira[t.key]=fresh(o)}
+    Object.assign(t,o);
+    if(lg){const L=S.log[S.cur]??={};if(h.length)L[t.key]=h;else delete L[t.key]}})};
+$('add').onclick=()=>openEd(null);
+function render(){
+  if(cur().state==='future')retro=false;renderTabs();DS=days();$('plan').hidden=retro;$('retro').hidden=!retro;
+  const act=cur().state==='active',nx=S.sprints.find(x=>x.state==='future');$('reset').hidden=act;$('carry').hidden=!act;$('carry').disabled=!nx||!open().length;
+  $('undo').disabled=!hist.length;
+  const n=changes().length;$('push').textContent=n?`Push ${n} to Jira…`:'In sync with Jira';$('push').disabled=!n;
+  renderBacklog();renderGrid();if(retro)renderRetro();
+  if(sel&&refocus){refocus=false;document.querySelector(`#plan [data-task="${CSS.escape(sel)}"]`)?.focus()}
+}
+
+/* ---------- drag, drop, resize ---------- */
+let drag=null;
+const snap=v=>Math.round(v*2)/2;
+function trackAt(x,y){const el=document.elementFromPoint(x,y);return el?.closest('.track')||null}
+function overBacklog(x,y){const el=document.elementFromPoint(x,y);return !!el?.closest('#backlog')}
+function clearPh(){document.querySelectorAll('.ph').forEach(p=>p.remove());$('backlog').classList.remove('over');document.querySelector('#tabs .over')?.classList.remove('over')}
+
+document.addEventListener('pointerdown',e=>{
+  if(e.button!==0)return;
+  const el=e.target.closest('.t');if(!el||e.target.closest('.cr'))return;
+  const t=task(el.dataset.task);if(!t)return;
+  e.preventDefault();
+  const r=el.getBoundingClientRect();
+  if(e.target.closest('.rz')){
+    const tr=el.closest('.track');
+    drag={mode:'rz',t,el,tr,x0:e.clientX,est0:t.est,end0:t._e,colW:tr.clientWidth/N};
+  }else{
+    const tr=el.closest('.track');
+    const grabDays=tr?(e.clientX-r.left)/(tr.clientWidth/N):0;
+    drag={mode:'mv',t,el,x0:e.clientX,y0:e.clientY,offX:e.clientX-r.left,offY:e.clientY-r.top,w:r.width,grab:snap(Math.max(0,grabDays-.25)),moved:false};
+  }
+  el.setPointerCapture(e.pointerId);
+});
+
+function edge(){if(!drag?.last)return;const y=drag.last.clientY,v=y>innerHeight-70?12:y<70?-12:0;if(v){const b=scrollY;scrollBy(0,v);if(scrollY!==b)onMove(drag.last)}requestAnimationFrame(edge)}
+document.addEventListener('pointermove',e=>onMove(e));
+function onMove(e){
+  if(!drag)return;
+  if(drag.mode==='rz'){
+    const est=Math.max(.5,snap(work(drag.t.asg,drag.t._b,snap(drag.end0+(e.clientX-drag.x0)/drag.colW))));
+    drag.newEst=est;
+    drag.el.style.width=`calc(${(endOf(drag.t.asg,drag.t._b,est)-drag.t._b)/N*100}% - 6px)`;
+    drag.el.querySelector('.e').textContent=fmtE(est);
+    return;
+  }
+  if(!drag.moved){if(Math.hypot(e.clientX-drag.x0,e.clientY-drag.y0)<4)return;
+    drag.moved=true;drag.el.classList.add('dragging');
+    const g=drag.el.cloneNode(true);g.classList.add('ghost');g.classList.remove('dragging','sel');
+    g.style.width=Math.max(150,Math.min(drag.w,260))+'px';g.style.top=g.style.left='0';document.body.appendChild(g);drag.ghost=g}
+  drag.ghost.style.transform=`translate(${e.clientX-Math.min(drag.offX,140)}px,${e.clientY-drag.offY}px)`;
+  const go=!drag.last;drag.last={clientX:e.clientX,clientY:e.clientY};if(go)requestAnimationFrame(edge);
+  clearPh();drag.target=null;
+  let tab;const tr=trackAt(e.clientX,e.clientY);
+  if(tr){
+    const r=tr.getBoundingClientRect(),colW=r.width/N;
+    const start=first(tr.dataset.m,Math.max(0,Math.min(N-.5,snap((e.clientX-r.left)/colW-drag.grab))));
+    drag.target={m:tr.dataset.m,start};
+    const ph=document.createElement('div');ph.className='ph';
+    ph.style.cssText=`left:calc(${start/N*100}% + 3px);width:calc(${(endOf(tr.dataset.m,start,drag.t.est)-start)/N*100}% - 6px);top:${Math.max(0,tr.clientHeight-50)}px`;
+    tr.appendChild(ph);
+  }else if((tab=document.elementFromPoint(e.clientX,e.clientY)?.closest('#tabs [data-sp]'))){if(tab.dataset.sp!==drag.t.sp){drag.target={sp:tab.dataset.sp};tab.classList.add('over')}
+  }else if(overBacklog(e.clientX,e.clientY)){drag.target={back:true};$('backlog').classList.add('over')}
+}
+
+function endDrag(e,cancel){
+  if(!drag)return;const d=drag;drag=null;clearPh();d.ghost?.remove();d.el.classList.remove('dragging');
+  if(cancel){render();return}
+  if(d.mode==='rz'){if(d.newEst!=null&&d.newEst!==d.est0)mut(()=>{d.t.est=d.newEst});else render();return}
+  if(!d.moved){sel=d.t.key;render();openEd(task(sel));return}
+  const tg=d.target;if(!tg){render();return}
+  mut(()=>{if(tg.back){d.t.sp=null;d.t.asg=null;d.t.start=null}else if(tg.sp){d.t.sp=tg.sp;d.t.start=null}else{d.t.sp=S.cur;d.t.asg=tg.m;d.t.start=tg.start;if(d.t.cr===tg.m)d.t.cr=null}});
+}
+document.addEventListener('pointerup',e=>endDrag(e,false));
+document.addEventListener('pointercancel',e=>endDrag(e,true));
+
+/* ---------- CR popover ---------- */
+let pop=null;
+function place(b){const r=b.getBoundingClientRect();document.body.appendChild(pop);const pw=pop.offsetWidth,ph=pop.offsetHeight;
+  let top=r.bottom+6,o='top right';if(top+ph>innerHeight-8){top=Math.max(8,r.top-ph-6);o='bottom right'}
+  pop.style.left=Math.max(8,r.right-pw)+'px';pop.style.top=top+'px';pop.style.transformOrigin=o}
+function closePop(){pop?.remove();pop=null}
+document.addEventListener('click',e=>{
+  const b=e.target.closest('.cr');
+  if(b){e.stopPropagation();const t=task(b.dataset.cr);closePop();
+    pop=document.createElement('div');pop.className='pop';pop.setAttribute('role','menu');
+    const opts=S.team.filter(m=>m.id!==t.asg);
+    pop.innerHTML=`<p>Code reviewer for ${esc(t.key)}</p>`+opts.map(m=>`<button role="menuitem" data-pick="${esc(m.id)}"><span class="av" style="--a:${esc(m.a)}">${esc(ini(m.name))}</span>${esc(m.name)}${t.cr===m.id?' ✓':''}</button>`).join('')+(t.cr?'<button role="menuitem" data-pick="">No reviewer</button>':'');
+    place(b);
+    pop.onclick=ev=>{const p=ev.target.closest('[data-pick]');if(!p)return;const v=p.dataset.pick||null;closePop();mut(()=>{t.cr=v})};
+    pop.querySelector('button')?.focus();
+    return;
+  }
+  if(pop&&!e.target.closest('.pop'))closePop();
+});
+
+/* ---------- keyboard ---------- */
+document.addEventListener('focusin',e=>{const c=e.target.closest('.t');if(c&&c===e.target)sel=c.dataset.task});
+document.addEventListener('keydown',e=>{
+  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'&&!e.target.closest('input')){e.preventDefault();undo();return}
+  if(e.key==='Escape'){if(drag)endDrag(e,true);closePop();return}
+  const t=sel&&task(sel);
+  if(t&&e.key==='Enter'&&e.target.matches('.t')){e.preventDefault();openEd(t);return}
+  if(t&&t.start!=null&&e.target.closest('.t')&&!e.target.closest('.cr')&&e.key.startsWith('Arrow')){e.preventDefault();
+    const h=e.key==='ArrowRight'?.5:e.key==='ArrowLeft'?-.5:0,v=e.key==='ArrowDown'?1:e.key==='ArrowUp'?-1:0;refocus=true;
+    mut(()=>{if(h&&e.shiftKey)t.est=Math.max(.5,t.est+h);else if(h)t.start=Math.max(0,Math.min(N-.5,t.start+h));
+      if(v){const i=S.team.findIndex(m=>m.id===t.asg);t.asg=S.team[Math.max(0,Math.min(S.team.length-1,i+v))].id;if(t.cr===t.asg)t.cr=null}});return}
+  if(t&&(e.key==='Delete'||e.key==='Backspace')&&!e.target.closest('input')&&t.start!=null){e.preventDefault();mut(()=>{t.sp=null;t.asg=null;t.start=null})}
+});
+
+/* ---------- header fields ---------- */
+$('undo').onclick=undo;
+$('carry').onclick=()=>{const nx=S.sprints.find(x=>x.state==='future');mut(()=>open().forEach(t=>{t.sp=nx.id;t.start=null}))};
+$('grid').addEventListener('click',e=>{
+  const c=e.target.closest('.cell'),h=e.target.closest('[data-hol]');
+  if(c){e.stopPropagation();closePop();const i=+c.dataset.day,w=c.dataset.who,k=w+'|'+ymd(DS[i]),o=S.off[k];
+    pop=document.createElement('div');pop.className='pop';pop.setAttribute('role','menu');
+    pop.innerHTML=`<p>${esc(mem(w).name)}, ${dl(DS[i])}</p>`+(o?'':'<button role="menuitem" data-a="new">New ticket here</button>')+(o!=='off'?'<button role="menuitem" data-a="off">Day off</button>':'')+(o!=='shift'?'<button role="menuitem" data-a="shift">Shift</button>':'')+(o?'<button role="menuitem" data-a="">Available</button>':'');
+    place(c);const y=Math.min(e.clientY||1e9,innerHeight-pop.offsetHeight-8);if(e.clientY){pop.style.top=y+'px';pop.style.transformOrigin='top right'}
+    pop.onclick=ev=>{const b=ev.target.closest('[data-a]');if(!b)return;const a=b.dataset.a;closePop();
+      if(a==='new')openEd(null,{asg:w,start:i});else mut(()=>{if(a)S.off[k]=a;else delete S.off[k]})};
+    pop.querySelector('button').focus()}
+  else if(h){const i=h.dataset.hol,ks=S.team.map(m=>m.id+'|'+ymd(DS[i])),all=ks.every(k=>S.off[k]);
+    mut(()=>ks.forEach(k=>{if(all){if(S.off[k]==='off')delete S.off[k]}else S.off[k]??='off'}));
+    document.querySelector(`[data-hol="${i}"]`)?.focus({preventScroll:true})}
+});
+$('reset').onclick=()=>mut(()=>S.tasks.filter(t=>t.sp===S.cur).forEach(t=>{t.sp=null;t.asg=null;t.start=null}));
+
+/* ---------- push dialog ---------- */
+function planRows(){const ds=days();return S.tasks.filter(on).sort((a,b)=>(a.asg>b.asg?1:-1)||a.start-b.start).map(t=>({t,a:mem(t.asg)?.name||'',c:t.cr?mem(t.cr)?.name:'',d:ds[Math.floor(t.start)]}))}
+const picked=()=>changes().map(x=>({t:x.t,c:x.c.filter(([f])=>$('o_'+(['sum','st','status'].includes(f)?'det':f)).checked)})).filter(x=>x.c.length);
+function preview(){const rows=picked();
+  $('ptb').innerHTML=rows.map(({t,c})=>`<tr><td><b>${esc(t.key)}</b> ${esc(t.sum)}</td><td>${esc(nm(t.asg))}</td><td>${fmtE(t.est)}</td><td>${esc(nm(t.cr))}</td><td>${c.map(x=>esc(x[1])).join('<br>')}</td></tr>`).join('')||'<tr><td colspan="5">Nothing to push.</td></tr>';
+  $('pwarn').textContent=`${rows.length} ticket${rows.length===1?'':'s'} will change in the demo Jira.${rows.some(x=>spr(x.t.sp)?.state==='active'&&x.c.some(c=>c[0]==='est'))?' Careful: an original estimate in the active sprint changes, which rewrites its baseline.':''}`;$('pgo').disabled=!rows.length}
+$('push').onclick=()=>{preview();$('dlg').showModal()};
+document.querySelectorAll('.opts input').forEach(i=>i.onchange=preview);
+$('pgo').onclick=()=>{const rows=picked();(f=>{f();save();render()})(()=>rows.forEach(({t,c})=>{const j=S.jira[t.key];c.forEach(([f])=>{
+  if(f==='new'){const old=t.key,pre=S.stories[0]?.key.match(/^(.+-)\d+$/)?.[1]||'DEMO-',k=pre+(Math.max(...S.tasks.map(x=>+(x.key.startsWith('NEW-')?0:x.key.match(/-(\d+)$/)?.[1]||0)))+1);
+    delete S.jira[old];Object.values(S.log).forEach(l=>{if(l[old]){l[k]=l[old];delete l[old]}});if(sel===old)sel=k;
+    t.key=k;delete t.isNew;S.jira[k]={sprint:t.sp,asg:t.asg,est:t.est,cr:t.cr,status:t.status,sum:t.sum,st:t.st};hist=[]}
+  else if(f==='sprint')j.sprint=t.sp;else j[f]=t[f]})}));rebase();save();$('dlg').close()};
+$('pclose').onclick=()=>$('dlg').close();
+$('pcopy').onclick=async()=>{
+  const rows=planRows();const txt=['Ticket\tSummary\tAssignee\tEstimate\tCR\tStarts',...rows.map(r=>[r.t.key,r.t.sum,r.a,fmtE(r.t.est),r.c||'',r.d?ymd(r.d):''].join('\t'))].join('\n');
+  try{await navigator.clipboard.writeText(txt);$('pcopy').textContent='Copied'}catch(e){$('pcopy').textContent='Copy failed'}
+  setTimeout(()=>$('pcopy').textContent='Copy as table',1500);
+};
+
+/* ---------- boot ---------- */
+function start(d){load(d);render()}
+const hot=window.claude?.hot;
+hot?.snapshot?.(()=>S);
+hot?.ready?hot.ready(start):start(hot?.data);
+}
+</script>
+</body>
+</html>
